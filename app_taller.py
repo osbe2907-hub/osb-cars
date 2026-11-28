@@ -8,9 +8,95 @@ from fpdf import FPDF
 from PIL import Image
 from google import genai
 from google.genai import types
+from supabase import create_client, Client
 
 # --- CONFIGURACIÓN DE PÁGINA ---
 st.set_page_config(page_title="Asistente Taller OSB CARS", page_icon="🔧", layout="wide")
+
+# --- CONFIGURACIÓN DE SUPABASE (LICENCIAS Y USUARIOS) ---
+SUPABASE_URL = "https://vgycglaephvxzpjshgwd.supabase.co"
+SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+# --- SISTEMA DE LOGIN Y CONTROL DE SUSCRIPCIÓN ---
+if "autenticado" not in st.session_state:
+    st.session_state.autenticado = False
+    st.session_state.usuario_actual = ""
+    st.session_state.nombre_taller = ""
+
+if not st.session_state.autenticado:
+    st.title("🔐 Acceso Comercial - OSB Cars SaaS")
+    st.caption("Plataforma exclusiva para talleres mecánicos afiliados.")
+    
+    tab_login, tab_registro = st.tabs(["Iniciar Sesión", "Registrar Nuevo Taller"])
+
+    with tab_login:
+        user_input = st.text_input("Usuario del Taller")
+        pass_input = st.text_input("Contraseña", type="password")
+        if st.button("Iniciar Sesión", type="primary"):
+            try:
+                res = supabase.table("usuarios_talleres").select("*").eq("usuario", user_input.strip().lower()).eq("password", pass_input).execute()
+                if res.data:
+                    cuenta = res.data[0]
+                    # Validar si está activo
+                    if cuenta.get("activo", False):
+                        # Validar fecha de expiración de la suscripción
+                        fecha_exp_str = cuenta.get("fecha_expiracion") # Formato esperado: YYYY-MM-DD
+                        hoy = datetime.now().date()
+                        
+                        expirado = False
+                        if fecha_exp_str:
+                            fecha_exp = datetime.strptime(fecha_exp_str.split("T")[0], "%Y-%m-%d").date()
+                            if hoy > fecha_exp:
+                                expirado = True
+                        
+                        if expirado:
+                            st.error(f"⚠️ Tu suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}. Por favor, realiza el pago de tu membresía para reactivar el acceso.")
+                            whatsapp_admin = "51999999999" # Reemplaza con tu número de WhatsApp
+                            msg_renovacion = urllib.parse.quote(f"Hola, deseo renovar la suscripción mensual de mi taller ({cuenta.get('nombre_taller')}) en OSB Cars.")
+                            st.markdown(f"""
+                                <a href="https://wa.me/{whatsapp_admin}?text={msg_renovacion}" target="_blank">
+                                    <button style="background-color:#25D366; color:white; padding:10px 18px; border:none; border-radius:5px; font-size:15px; font-weight:bold; cursor:pointer; width:100%; margin-top:10px;">
+                                        💬 Contactar por WhatsApp para Renovar
+                                    </button>
+                                </a>
+                            """, unsafe_allow_html=True)
+                        else:
+                            st.session_state.autenticado = True
+                            st.session_state.usuario_actual = cuenta["usuario"]
+                            st.session_state.nombre_taller = cuenta.get("nombre_taller", "Taller")
+                            st.rerun()
+                    else:
+                        st.warning("⏳ Tu cuenta está registrada pero pendiente de activación de pago. Contáctanos por WhatsApp.")
+                else:
+                    st.error("❌ Usuario o contraseña incorrectos.")
+            except Exception as e:
+                st.error(f"Error de conexión con la base de datos de licencias: {e}")
+
+    with tab_registro:
+        st.subheader("Solicita tu cuenta comercial")
+        nuevo_taller = st.text_input("Nombre de tu Taller")
+        nuevo_tel = st.text_input("WhatsApp de contacto")
+        nuevo_user = st.text_input("Crea un Usuario (sin espacios)")
+        nueva_pass = st.text_input("Crea una Contraseña", type="password")
+        
+        if st.button("Registrarme y Solicitar Activación"):
+            if nuevo_taller and nuevo_user and nueva_pass:
+                try:
+                    # Al registrarse, se crea inactivo (activo = False) hasta que paguen
+                    supabase.table("usuarios_talleres").insert({
+                        "usuario": nuevo_user.strip().lower(),
+                        "password": nueva_pass,
+                        "nombre_taller": nuevo_taller,
+                        "telefono": nuevo_tel,
+                        "activo": False
+                    }).execute()
+                    st.success("✅ ¡Registro exitoso! Escríbenos por WhatsApp con tu comprobante de pago para activar tu membresía de inmediato.")
+                except Exception:
+                    st.error("⚠️ Ese nombre de usuario ya existe. Intenta con otro.")
+            else:
+                st.warning("Por favor completa todos los campos obligatorios.")
+    st.stop()
 
 # --- CLIENTE GEMINI ---
 client = genai.Client()
@@ -97,7 +183,7 @@ def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Arial", "B", 15)
-    pdf.cell(0, 10, "ORDEN DE SERVICIO Y COTIZACION - Asistente Taller OSB Cars", ln=True, align="C")
+    pdf.cell(0, 10, f"ORDEN DE SERVICIO Y COTIZACION - {st.session_state.nombre_taller}", ln=True, align="C")
     pdf.ln(4)
 
     pdf.set_font("Arial", "", 11)
@@ -143,8 +229,14 @@ def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
 
     return bytes(pdf.output())
 
-# --- BARRA LATERAL: BUSCADOR DE HISTORIAL POR PLACA ---
+# --- BARRA LATERAL: SESIÓN Y BUSCADOR ---
 with st.sidebar:
+    st.success(f"Taller: **{st.session_state.nombre_taller}**")
+    if st.button("Cerrar Sesión"):
+        st.session_state.autenticado = False
+        st.rerun()
+    
+    st.divider()
     st.header("🔍 Buscar Historial por Placa")
     placa_busqueda = st.text_input("Ingresa Placa (Ej. ABC-123)").strip().upper()
     historial_df = pd.DataFrame()
@@ -159,8 +251,8 @@ with st.sidebar:
 ultimo_registro = historial_df.iloc[0] if not historial_df.empty else None
 
 # --- ENCABEZADO PRINCIPAL ---
-st.title("🔧 Asistente Taller OSB Cars")
-st.caption("Asistente de diagnóstico multimodal, cotizaciones PDF, historial por placa y WhatsApp")
+st.title(f"🔧 {st.session_state.nombre_taller} - Asistente Técnico")
+st.caption("Control de diagnósticos con IA, cotizaciones en PDF y gestión de clientes")
 
 # --- PESTAÑAS ---
 tab1, tab2, tab3 = st.tabs(["🛠️ Diagnóstico y WhatsApp", "💰 Cotización y PDF", "📅 Historial y Recordatorios"])
@@ -242,7 +334,7 @@ with tab1:
                 st.session_state["ultima_respuesta"] = respuesta
 
     if "ultima_respuesta" in st.session_state:
-        st.subheader("📋 Respuesta del Mayordomo")
+        st.subheader("📋 Respuesta del Asistente")
         respuesta_actual = st.text_area(
             "Puedes editar la respuesta antes de enviarla o incluirla en el PDF:",
             value=st.session_state["ultima_respuesta"],
@@ -334,7 +426,7 @@ with tab3:
     st.info(f"Próximo servicio sugerido: **{proximo_km_texto}** o el **{proxima_fecha}** (lo que ocurra primero).")
 
     msg_recordatorio = (
-        f"Hola {cliente_nombre or 'estimado cliente'}, te saludamos del taller 🔧. "
+        f"Hola {cliente_nombre or 'estimado cliente'}, te saludamos de {st.session_state.nombre_taller} 🔧. "
         f"Te recordamos que tu {vehiculo or 'vehículo'} {f'(Placa {placa})' if placa else ''} "
         f"está próximo a su mantenimiento preventivo ({proximo_km_texto} o fecha estimada {proxima_fecha}). "
         f"¿Deseas que te reservemos un espacio esta semana?"
