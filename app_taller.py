@@ -1,0 +1,422 @@
+
+import streamlit as st
+from supabase import create_client, Client
+
+# --- CONFIGURACIÓN DE SUPABASE ---
+SUPABASE_URL = "https://vgycglaephvxzpjshgwd.supabase.co"
+SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"  # Tu Publishable key
+
+# Inicializar cliente de Supabase
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+# Configuración de la página (debe ser lo primero)
+st.set_page_config(page_title="OSB Cars - Gestión de Talleres", page_icon="🚗", layout="wide")
+
+# --- SISTEMA DE LOGIN Y CONTROL DE ACCESO ---
+if "auth_status" not in st.session_state:
+    st.session_state.auth_status = False
+
+def validar_credenciales(usuario, password):
+    # Base de datos simulada de prueba (luego la conectaremos a Supabase o Firebase)
+    usuarios_validos = {
+        "taller_central": "osbcars2026",
+        "taller_norte": "mecanica123"
+    }
+    if usuario in usuarios_validos and usuarios_validos[usuario] == password:
+        return True
+    return False
+
+if not st.session_state.auth_status:
+    col1, col2, col3 = st.columns([1, 2, 1])
+    with col2:
+        st.markdown("## 🔒 Acceso Exclusivo - OSB Cars")
+        st.info("Ingresa los datos proporcionados por tu administración para acceder al software de taller.")
+        
+        input_user = st.text_input("Usuario del Taller")
+        input_pass = st.text_input("Contraseña", type="password")
+        
+        if st.button("Iniciar Sesión", type="primary", use_container_width=True):
+            if validar_credenciales(input_user, input_pass):
+                st.session_state.auth_status = True
+                st.session_state.usuario_actual = input_user
+                st.success("¡Acceso concedido! Cargando sistema...")
+                st.rerun()
+            else:
+                st.error("Usuario o contraseña incorrectos, o suscripción vencida.")
+    
+    # Detiene la ejecución aquí para que nadie vea la app sin loguearse
+    st.stop()
+
+# --- A PARTIR DE AQUÍ VA TODO TU CÓDIGO ACTUAL DE OSB CARS ---
+st.success(f"Bienvenido al sistema, sesión activa: **{st.session_state.usuario_actual}**")
+import os
+import sqlite3
+import urllib.parse
+from datetime import datetime, timedelta
+import pandas as pd
+import streamlit as st
+from fpdf import FPDF
+from PIL import Image
+from google import genai
+from google.genai import types
+
+# --- CONFIGURACIÓN DE PÁGINA ---
+st.set_page_config(page_title="Asistente Taller OSB CARS", page_icon="🔧", layout="wide")
+
+# --- CLIENTE GEMINI ---
+client = genai.Client()
+
+system_instruction = (
+    "Eres el asesor técnico y de servicio al cliente del taller automotriz OSB Cars. "
+    "Tu tono es profesional, servicial, preciso y directo. Ayudas a organizar órdenes de trabajo, "
+    "dar posibles causas de fallas mecánicas según los síntomas descritos o imágenes de escáner/tablero, "
+    "y redactar mensajes para los clientes. "
+    "IMPORTANTE: Siempre saluda y firma todos los mensajes, órdenes y diagnósticos en nombre de 'OSB Cars' "
+    "(por ejemplo: 'Atentamente, el equipo de OSB Cars'). Nunca uses la palabra 'Mayordomo'."
+)
+MODELOS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash']
+
+
+def consultar_mayordomo(prompt, imagen=None):
+    contenido = [prompt]
+    if imagen is not None:
+        contenido.append(imagen)
+        
+    for modelo in MODELOS:
+        try:
+            response = client.models.generate_content(
+                model=modelo,
+                contents=contenido,
+                config=types.GenerateContentConfig(
+                    system_instruction=system_instruction,
+                    temperature=0.3,
+                )
+            )
+            return response.text
+        except Exception as e:
+            err = str(e)
+            if "503" in err or "UNAVAILABLE" in err or "429" in err or "RESOURCE_EXHAUSTED" in err:
+                continue
+            return f"Error al conectar con el mayordomo: {e}"
+    return "Se alcanzó el límite temporal en todos los modelos gratuitos. Intenta más tarde o revisa tu cuota en Google AI Studio."
+
+# --- BASE DE DATOS SQLITE (HISTORIAL POR PLACA) ---
+def init_db():
+    conn = sqlite3.connect("taller.db")
+    c = conn.cursor()
+    c.execute('''
+        CREATE TABLE IF NOT EXISTS servicios (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fecha TEXT,
+            placa TEXT,
+            vehiculo TEXT,
+            kilometraje TEXT,
+            cliente_nombre TEXT,
+            whatsapp TEXT,
+            estado TEXT,
+            sintomas TEXT,
+            diagnostico TEXT,
+            total REAL
+        )
+    ''')
+    conn.commit()
+    conn.close()
+
+def buscar_por_placa(placa):
+    conn = sqlite3.connect("taller.db")
+    df = pd.read_sql_query(
+        "SELECT * FROM servicios WHERE placa = ? ORDER BY id DESC",
+        conn,
+        params=(placa.strip().upper(),)
+    )
+    conn.close()
+    return df
+
+def guardar_servicio(datos):
+    conn = sqlite3.connect("taller.db")
+    c = conn.cursor()
+    c.execute('''
+        INSERT INTO servicios (fecha, placa, vehiculo, kilometraje, cliente_nombre, whatsapp, estado, sintomas, diagnostico, total)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ''', datos)
+    conn.commit()
+    conn.close()
+
+init_db()
+
+# --- GENERADOR DE PDF (ORDEN / COTIZACIÓN) ---
+def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Arial", "B", 15)
+    pdf.cell(0, 10, "ORDEN DE SERVICIO Y COTIZACION - Asistente Taller OSB Cars", ln=True, align="C")
+    pdf.ln(4)
+
+    pdf.set_font("Arial", "", 11)
+    pdf.cell(0, 7, f"Fecha: {datetime.now().strftime('%d/%m/%Y %H:%M')} | Placa: {placa.upper() or 'N/A'}", ln=True)
+    pdf.cell(0, 7, f"Vehiculo: {vehiculo or 'No especificado'} | Kilometraje: {km or 'N/A'}", ln=True)
+    pdf.cell(0, 7, f"Cliente: {cliente or 'No especificado'}", ln=True)
+    pdf.ln(5)
+
+    # Tabla de repuestos y mano de obra
+    pdf.set_font("Arial", "B", 10)
+    pdf.cell(100, 8, "Descripcion", 1)
+    pdf.cell(25, 8, "Cant.", 1, align="C")
+    pdf.cell(32, 8, "P. Unit (S/)", 1, align="C")
+    pdf.cell(33, 8, "Subtotal (S/)", 1, align="C")
+    pdf.ln()
+
+    pdf.set_font("Arial", "", 10)
+    total = 0.0
+    for _, row in items_df.iterrows():
+        desc = str(row.get("Descripción", "")).strip()
+        if desc:
+            cant = float(row.get("Cantidad", 0) or 0)
+            p_unit = float(row.get("Precio Unit. (S/)", 0) or 0)
+            sub = cant * p_unit
+            total += sub
+            pdf.cell(100, 8, desc[:46], 1)
+            pdf.cell(25, 8, f"{cant:g}", 1, align="C")
+            pdf.cell(32, 8, f"{p_unit:.2f}", 1, align="R")
+            pdf.cell(33, 8, f"{sub:.2f}", 1, align="R")
+            pdf.ln()
+
+    pdf.ln(3)
+    pdf.set_font("Arial", "B", 11)
+    pdf.cell(157, 8, "TOTAL ESTIMADO (S/):", 0, align="R")
+    pdf.cell(33, 8, f"S/ {total:.2f}", 1, align="R")
+    pdf.ln(10)
+
+    if diagnostico:
+        pdf.set_font("Arial", "B", 11)
+        pdf.cell(0, 8, "Diagnostico / Detalle Tecnico:", ln=True)
+        pdf.set_font("Arial", "", 10)
+        texto_limpio = diagnostico.encode('latin-1', 'replace').decode('latin-1')
+        pdf.multi_cell(0, 6, texto_limpio)
+
+    return bytes(pdf.output())
+
+# --- BARRA LATERAL: BUSCADOR DE HISTORIAL POR PLACA ---
+with st.sidebar:
+    st.header("🔍 Buscar Historial por Placa")
+    placa_busqueda = st.text_input("Ingresa Placa (Ej. ABC-123)").strip().upper()
+    historial_df = pd.DataFrame()
+    if placa_busqueda:
+        historial_df = buscar_por_placa(placa_busqueda)
+        if not historial_df.empty:
+            st.success(f"{len(historial_df)} visita(s) encontrada(s).")
+            st.dataframe(historial_df[["fecha", "kilometraje", "estado", "total"]], hide_index=True)
+        else:
+            st.info("Placa nueva (sin registros previos).")
+
+ultimo_registro = historial_df.iloc[0] if not historial_df.empty else None
+
+# --- ENCABEZADO PRINCIPAL ---
+st.title("🔧 Asistente Taller OSB Cars")
+st.caption("Asistente de diagnóstico multimodal, cotizaciones PDF, historial por placa y WhatsApp")
+
+# --- PESTAÑAS ---
+tab1, tab2, tab3 = st.tabs(["🛠️ Diagnóstico y WhatsApp", "💰 Cotización y PDF", "📅 Historial y Recordatorios"])
+
+# ==========================================
+# PESTAÑA 1: DIAGNÓSTICO Y WHATSAPP
+# ==========================================
+with tab1:
+    col1, col2 = st.columns(2)
+    with col1:
+        vehiculo = st.text_input(
+            "Vehículo / Motor",
+            value=ultimo_registro["vehiculo"] if ultimo_registro is not None else "",
+            placeholder="Ej. BMW 316i N13 2014"
+        )
+        placa = st.text_input(
+            "Placa",
+            value=placa_busqueda if placa_busqueda else "",
+            placeholder="Ej. ABC-123"
+        ).upper()
+        cliente_nombre = st.text_input(
+            "Nombre del cliente (opcional)",
+            value=ultimo_registro["cliente_nombre"] if ultimo_registro is not None else "",
+            placeholder="Ej. Carlos Pérez"
+        )
+    with col2:
+        kilometraje = st.text_input(
+            "Kilometraje",
+            value=str(ultimo_registro["kilometraje"]) if ultimo_registro is not None else "",
+            placeholder="Ej. 97,000 km"
+        )
+        estado_vehiculo = st.selectbox(
+            "Estado actual del vehículo",
+            ["En revisión", "Esperando aprobación de presupuesto", "En reparación", "Listo para entrega"]
+        )
+        tipo_tarea = st.selectbox(
+            "¿Qué necesitas?",
+            [
+                "Mensaje de WhatsApp para el cliente",
+                "Diagnóstico de falla + Mantenimiento preventivo por km",
+                "Orden de servicio / Mantenimiento",
+                "Consulta general"
+            ]
+        )
+
+    telefono_cliente = st.text_input(
+        "Número de WhatsApp del cliente (Ej. +51999999999 o 999999999)",
+        value=ultimo_registro["whatsapp"] if ultimo_registro is not None else "",
+        placeholder="Opcional: para habilitar el botón directo"
+    )
+
+    detalle = st.text_area(
+        "Síntomas, códigos OBD2 o trabajos a realizar",
+        placeholder="Ej. P0300, pérdida de potencia al acelerar, testigo check engine encendido...",
+        height=110
+    )
+
+    imagen_subida = st.file_uploader(
+        "📸 Subir foto de escáner OBD2, testigo del tablero o fuga (opcional)",
+        type=["jpg", "jpeg", "png"]
+    )
+    if imagen_subida is not None:
+        st.image(imagen_subida, caption="Imagen adjunta para análisis", width=300)
+
+    if st.button("Consultar al Mayordomo", type="primary", use_container_width=True):
+        if not detalle.strip() and imagen_subida is None:
+            st.warning("Escribe los síntomas, detalles o sube una foto antes de consultar.")
+        else:
+            prompt_completo = (
+                f"Tarea solicitada: {tipo_tarea}\n"
+                f"Estado del vehículo en taller: {estado_vehiculo}\n"
+                f"Cliente: {cliente_nombre or 'Estimado cliente'}\n"
+                f"Vehículo: {vehiculo or 'No especificado'} | Placa: {placa or 'N/A'} | Kilometraje: {kilometraje or 'No especificado'}\n"
+                f"Detalle / Síntomas: {detalle or 'Revisar imagen adjunta'}\n"
+                f"Nota: Si se indica kilometraje, menciona brevemente qué mantenimiento preventivo suele corresponder a ese recorrido."
+            )
+            img_pil = Image.open(imagen_subida) if imagen_subida is not None else None
+            with st.spinner("Analizando caso en el taller..."):
+                respuesta = consultar_mayordomo(prompt_completo, imagen=img_pil)
+            st.session_state["ultima_respuesta"] = respuesta
+
+    if "ultima_respuesta" in st.session_state:
+        st.subheader("📋 Respuesta del Mayordomo")
+        respuesta_actual = st.text_area(
+            "Puedes editar la respuesta antes de enviarla o incluirla en el PDF:",
+            value=st.session_state["ultima_respuesta"],
+            height=200
+        )
+        st.session_state["ultima_respuesta"] = respuesta_actual
+
+        if telefono_cliente.strip():
+            num_limpio = "".join(filter(str.isdigit, telefono_cliente))
+            if len(num_limpio) == 9:
+                num_limpio = "51" + num_limpio
+            texto_codificado = urllib.parse.quote(respuesta_actual)
+            url_whatsapp = f"https://wa.me/{num_limpio}?text={texto_codificado}"
+
+            st.markdown(f"""
+                <a href="{url_whatsapp}" target="_blank">
+                    <button style="background-color:#25D366; color:white; padding:12px 20px; border:none; border-radius:5px; font-size:16px; font-weight:bold; cursor:pointer; width:100%; margin-top:10px;">
+                        💬 Abrir WhatsApp con el mensaje listo
+                    </button>
+                </a>
+            """, unsafe_allow_html=True)
+
+        st.divider()
+        st.caption("También puedes copiar el texto directamente:")
+        st.code(respuesta_actual, language=None)
+
+# ==========================================
+# PESTAÑA 2: COTIZACIÓN Y PDF
+# ==========================================
+with tab2:
+    st.subheader("🧾 Armar Cotización / Orden de Servicio")
+    st.caption("Agrega o edita filas directamente en la tabla. El total se calcula automáticamente.")
+
+    if "items_cotizacion" not in st.session_state:
+        st.session_state["items_cotizacion"] = pd.DataFrame([
+            {"Descripción": "Escaneo electrónico OBD2 y diagnóstico", "Cantidad": 1, "Precio Unit. (S/)": 80.0},
+            {"Descripción": "", "Cantidad": 1, "Precio Unit. (S/)": 0.0},
+        ])
+
+    df_editado = st.data_editor(
+        st.session_state["items_cotizacion"],
+        num_rows="dynamic",
+        use_container_width=True
+    )
+    st.session_state["items_cotizacion"] = df_editado
+
+    total_cotizacion = float((df_editado["Cantidad"].fillna(0) * df_editado["Precio Unit. (S/)"].fillna(0)).sum())
+    st.metric("Total Estimado (S/)", f"S/ {total_cotizacion:,.2f}")
+
+    col_pdf, col_save = st.columns(2)
+    with col_pdf:
+        diag_texto = st.session_state.get("ultima_respuesta", detalle)
+        pdf_bytes = generar_pdf(placa, vehiculo, kilometraje, cliente_nombre, df_editado, diag_texto)
+        st.download_button(
+            label="📄 Descargar Cotización / Orden en PDF",
+            data=pdf_bytes,
+            file_name=f"Orden_{placa or 'Taller'}_{datetime.now().strftime('%Y%m%d')}.pdf",
+            mime="application/pdf",
+            use_container_width=True
+        )
+
+    with col_save:
+        if st.button("💾 Guardar Servicio en Historial", type="primary", use_container_width=True):
+            if placa.strip():
+                guardar_servicio((
+                    datetime.now().strftime("%Y-%m-%d %H:%M"),
+                    placa.strip().upper(),
+                    vehiculo,
+                    kilometraje,
+                    cliente_nombre,
+                    telefono_cliente,
+                    estado_vehiculo,
+                    detalle,
+                    st.session_state.get("ultima_respuesta", ""),
+                    total_cotizacion
+                ))
+                st.success("✅ Servicio guardado correctamente en la base de datos del taller.")
+            else:
+                st.warning("⚠️ Ingresa la Placa en la Pestaña 1 para poder guardar el historial.")
+
+# ==========================================
+# PESTAÑA 3: HISTORIAL Y RECORDATORIOS
+# ==========================================
+with tab3:
+    st.subheader("📅 Recordatorio de Próximo Mantenimiento")
+    
+    km_numeros = "".join(filter(str.isdigit, str(kilometraje)))
+    km_actual_int = int(km_numeros) if km_numeros else 0
+    proximo_km_texto = f"{km_actual_int + 5000:,} km" if km_actual_int > 0 else "en 5,000 km"
+    proxima_fecha = (datetime.now() + timedelta(days=180)).strftime("%d/%m/%Y")
+
+    st.info(f"Próximo servicio sugerido: **{proximo_km_texto}** o el **{proxima_fecha}** (lo que ocurra primero).")
+
+    msg_recordatorio = (
+        f"Hola {cliente_nombre or 'estimado cliente'}, te saludamos del taller 🔧. "
+        f"Te recordamos que tu {vehiculo or 'vehículo'} {f'(Placa {placa})' if placa else ''} "
+        f"está próximo a su mantenimiento preventivo ({proximo_km_texto} o fecha estimada {proxima_fecha}). "
+        f"¿Deseas que te reservemos un espacio esta semana?"
+    )
+
+    msg_rec_editado = st.text_area("Mensaje de seguimiento postventa:", value=msg_recordatorio, height=110)
+
+    if telefono_cliente.strip():
+        num_limpio = "".join(filter(str.isdigit, telefono_cliente))
+        if len(num_limpio) == 9:
+            num_limpio = "51" + num_limpio
+        url_rec = f"https://wa.me/{num_limpio}?text={urllib.parse.quote(msg_rec_editado)}"
+        st.markdown(f"""
+            <a href="{url_rec}" target="_blank">
+                <button style="background-color:#25D366; color:white; padding:10px 18px; border:none; border-radius:5px; font-size:15px; font-weight:bold; cursor:pointer; width:100%;">
+                    📲 Enviar Recordatorio por WhatsApp
+                </button>
+            </a>
+        """, unsafe_allow_html=True)
+
+    st.divider()
+    st.subheader("🗂️ Registro General de Atenciones del Taller")
+    conn = sqlite3.connect("taller.db")
+    todos_df = pd.read_sql_query(
+        "SELECT fecha, placa, vehiculo, kilometraje, cliente_nombre, estado, total FROM servicios ORDER BY id DESC",
+        conn
+    )
+    conn.close()
+    st.dataframe(todos_df, use_container_width=True, hide_index=True)
