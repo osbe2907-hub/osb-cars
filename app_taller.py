@@ -19,7 +19,7 @@ SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 # --- CONFIGURACIÓN DE PAGOS (PREXPE / DALE / TRANSFERENCIA) ---
-ADMIN_WHATSAPP = "51999999999"  # ⚠️ Reemplaza con tu número real de WhatsApp
+ADMIN_WHATSAPP = "51981611813"  # ⚠️ Reemplaza con tu número real de WhatsApp
 PRECIO_SUSCRIPCION = 500.0     # Monto mensual en Soles (S/)
 
 # --- SISTEMA DE LOGIN Y CONTROL DE SUSCRIPCIÓN ---
