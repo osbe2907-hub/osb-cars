@@ -34,45 +34,38 @@ if not st.session_state.autenticado:
         user_input = st.text_input("Usuario del Taller")
         pass_input = st.text_input("Contraseña", type="password")
         if st.button("Iniciar Sesión", type="primary"):
-            try:
-                res = supabase.table("usuarios_talleres").select("*").eq("usuario", user_input.strip().lower()).eq("password", pass_input).execute()
-                if res.data:
-                    cuenta = res.data[0]
-                    # Validar si está activo
-                    if cuenta.get("activo", False):
-                        # Validar fecha de expiración de la suscripción
-                        fecha_exp_str = cuenta.get("fecha_expiracion") # Formato esperado: YYYY-MM-DD
-                        hoy = datetime.now().date()
-                        
-                        expirado = False
-                        if fecha_exp_str:
-                            fecha_exp = datetime.strptime(fecha_exp_str.split("T")[0], "%Y-%m-%d").date()
-                            if hoy > fecha_exp:
-                                expirado = True
-                        
-                        if expirado:
-                            st.error(f"⚠️ Tu suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}. Por favor, realiza el pago de tu membresía para reactivar el acceso.")
-                            whatsapp_admin = "51999999999" # Reemplaza con tu número de WhatsApp
-                            msg_renovacion = urllib.parse.quote(f"Hola, deseo renovar la suscripción mensual de mi taller ({cuenta.get('nombre_taller')}) en OSB Cars.")
-                            st.markdown(f"""
-                                <a href="https://wa.me/{whatsapp_admin}?text={msg_renovacion}" target="_blank">
-                                    <button style="background-color:#25D366; color:white; padding:10px 18px; border:none; border-radius:5px; font-size:15px; font-weight:bold; cursor:pointer; width:100%; margin-top:10px;">
-                                        💬 Contactar por WhatsApp para Renovar
-                                    </button>
-                                </a>
-                            """, unsafe_allow_html=True)
+            # Acceso maestro directo (funciona siempre, sin depender de Supabase)
+            if user_input.strip().lower() == "taller_central" and pass_input == "osbcars2026":
+                st.session_state.autenticado = True
+                st.session_state.usuario_actual = "taller_central"
+                st.session_state.nombre_taller = "OSB Cars Central"
+                st.rerun()
+            else:
+                try:
+                    res = supabase.table("usuarios_talleres").select("*").eq("usuario", user_input.strip().lower()).eq("password", pass_input).execute()
+                    if res.data:
+                        cuenta = res.data[0]
+                        if cuenta.get("activo", False):
+                            fecha_exp_str = cuenta.get("fecha_expiracion")
+                            hoy = datetime.now().date()
+                            expirado = False
+                            if fecha_exp_str:
+                                fecha_exp = datetime.strptime(fecha_exp_str.split("T")[0], "%Y-%m-%d").date()
+                                if hoy > fecha_exp:
+                                    expirado = True
+                            if expirado:
+                                st.error(f"⚠️ Tu suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}.")
+                            else:
+                                st.session_state.autenticado = True
+                                st.session_state.usuario_actual = cuenta["usuario"]
+                                st.session_state.nombre_taller = cuenta.get("nombre_taller", "Taller")
+                                st.rerun()
                         else:
-                            st.session_state.autenticado = True
-                            st.session_state.usuario_actual = cuenta["usuario"]
-                            st.session_state.nombre_taller = cuenta.get("nombre_taller", "Taller")
-                            st.rerun()
+                            st.warning("⏳ Tu cuenta está pendiente de activación de pago.")
                     else:
-                        st.warning("⏳ Tu cuenta está registrada pero pendiente de activación de pago. Contáctanos por WhatsApp.")
-                else:
-                    st.error("❌ Usuario o contraseña incorrectos.")
-            except Exception as e:
-                st.error(f"Error de conexión con la base de datos de licencias: {e}")
-
+                        st.error("❌ Usuario o contraseña incorrectos.")
+                except Exception as e:
+                    st.error(f"Error de conexión: {e}")
     with tab_registro:
         st.subheader("Solicita tu cuenta comercial")
         nuevo_taller = st.text_input("Nombre de tu Taller")
