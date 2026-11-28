@@ -1,4 +1,50 @@
+if "autenticado" not in st.session_state:
+    st.session_state.autenticado = False
+    st.session_state.usuario_actual = ""
 
+if not st.session_state.autenticado:
+    st.title("🔐 Acceso Exclusivo - OSB Cars")
+    tab_login, tab_registro = st.tabs(["Iniciar Sesión", "Registrar Nuevo Taller"])
+
+    with tab_login:
+        user_input = st.text_input("Usuario del Taller")
+        pass_input = st.text_input("Contraseña", type="password")
+        if st.button("Iniciar Sesión"):
+            res = supabase.table("usuarios_talleres").select("*").eq("usuario", user_input).eq("password", pass_input).execute()
+            if res.data:
+                cuenta = res.data[0]
+                if cuenta["activo"]:
+                    st.session_state.autenticado = True
+                    st.session_state.usuario_actual = cuenta["usuario"]
+                    st.rerun()
+                else:
+                    st.warning("⏳ Tu cuenta está registrada pero pendiente de activación. Contáctanos por WhatsApp para habilitar tu acceso.")
+            else:
+                st.error("❌ Usuario o contraseña incorrectos.")
+
+    with tab_registro:
+        st.subheader("Solicita acceso para tu taller")
+        nuevo_taller = st.text_input("Nombre de tu Taller")
+        nuevo_tel = st.text_input("WhatsApp de contacto")
+        nuevo_user = st.text_input("Crea un Usuario (sin espacios)")
+        nueva_pass = st.text_input("Crea una Contraseña", type="password")
+        
+        if st.button("Crear Cuenta"):
+            if nuevo_taller and nuevo_user and nueva_pass:
+                try:
+                    supabase.table("usuarios_talleres").insert({
+                        "usuario": nuevo_user.strip().lower(),
+                        "password": nueva_pass,
+                        "nombre_taller": nuevo_taller,
+                        "telefono": nuevo_tel,
+                        "activo": False
+                    }).execute()
+                    st.success("✅ ¡Registro exitoso! Escríbenos por WhatsApp para activar tu cuenta de inmediato.")
+                except Exception:
+                    st.error("⚠️ Ese nombre de usuario ya existe. Intenta con otro.")
+            else:
+                st.warning("Por favor completa todos los campos obligatorios.")
+    st.stop()
 import streamlit as st
 from supabase import create_client, Client
 
