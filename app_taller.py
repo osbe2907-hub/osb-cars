@@ -1,3 +1,24 @@
+import os
+import sqlite3
+import urllib.parse
+from datetime import datetime, timedelta
+import pandas as pd
+import streamlit as st
+from fpdf import FPDF
+from PIL import Image
+from google import genai
+from google.genai import types
+from supabase import create_client, Client
+
+# --- CONFIGURACIÓN DE PÁGINA (siempre debe ir primero) ---
+st.set_page_config(page_title="Asistente Taller OSB CARS", page_icon="🔧", layout="wide")
+
+# --- CONFIGURACIÓN DE SUPABASE ---
+SUPABASE_URL = "https://vgycglaephvxzpjshgwd.supabase.co"
+SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"
+supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
+
+# --- SISTEMA DE LOGIN Y REGISTRO ---
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
     st.session_state.usuario_actual = ""
@@ -9,8 +30,8 @@ if not st.session_state.autenticado:
     with tab_login:
         user_input = st.text_input("Usuario del Taller")
         pass_input = st.text_input("Contraseña", type="password")
-        if st.button("Iniciar Sesión"):
-            res = supabase.table("usuarios_talleres").select("*").eq("usuario", user_input).eq("password", pass_input).execute()
+        if st.button("Iniciar Sesión", type="primary"):
+            res = supabase.table("usuarios_talleres").select("*").eq("usuario", user_input.strip().lower()).eq("password", pass_input).execute()
             if res.data:
                 cuenta = res.data[0]
                 if cuenta["activo"]:
@@ -45,68 +66,8 @@ if not st.session_state.autenticado:
             else:
                 st.warning("Por favor completa todos los campos obligatorios.")
     st.stop()
-import streamlit as st
-from supabase import create_client, Client
 
-# --- CONFIGURACIÓN DE SUPABASE ---
-SUPABASE_URL = "https://vgycglaephvxzpjshgwd.supabase.co"
-SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"  # Tu Publishable key
-
-# Inicializar cliente de Supabase
-supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
-# Configuración de la página (debe ser lo primero)
-st.set_page_config(page_title="OSB Cars - Gestión de Talleres", page_icon="🚗", layout="wide")
-
-# --- SISTEMA DE LOGIN Y CONTROL DE ACCESO ---
-if "auth_status" not in st.session_state:
-    st.session_state.auth_status = False
-
-def validar_credenciales(usuario, password):
-    # Base de datos simulada de prueba (luego la conectaremos a Supabase o Firebase)
-    usuarios_validos = {
-        "taller_central": "osbcars2026",
-        "taller_norte": "mecanica123"
-    }
-    if usuario in usuarios_validos and usuarios_validos[usuario] == password:
-        return True
-    return False
-
-if not st.session_state.auth_status:
-    col1, col2, col3 = st.columns([1, 2, 1])
-    with col2:
-        st.markdown("## 🔒 Acceso Exclusivo - OSB Cars")
-        st.info("Ingresa los datos proporcionados por tu administración para acceder al software de taller.")
-        
-        input_user = st.text_input("Usuario del Taller")
-        input_pass = st.text_input("Contraseña", type="password")
-        
-        if st.button("Iniciar Sesión", type="primary", use_container_width=True):
-            if validar_credenciales(input_user, input_pass):
-                st.session_state.auth_status = True
-                st.session_state.usuario_actual = input_user
-                st.success("¡Acceso concedido! Cargando sistema...")
-                st.rerun()
-            else:
-                st.error("Usuario o contraseña incorrectos, o suscripción vencida.")
-    
-    # Detiene la ejecución aquí para que nadie vea la app sin loguearse
-    st.stop()
-
-# --- A PARTIR DE AQUÍ VA TODO TU CÓDIGO ACTUAL DE OSB CARS ---
 st.success(f"Bienvenido al sistema, sesión activa: **{st.session_state.usuario_actual}**")
-import os
-import sqlite3
-import urllib.parse
-from datetime import datetime, timedelta
-import pandas as pd
-import streamlit as st
-from fpdf import FPDF
-from PIL import Image
-from google import genai
-from google.genai import types
-
-# --- CONFIGURACIÓN DE PÁGINA ---
-st.set_page_config(page_title="Asistente Taller OSB CARS", page_icon="🔧", layout="wide")
 
 # --- CLIENTE GEMINI ---
 client = genai.Client()
@@ -119,14 +80,13 @@ system_instruction = (
     "IMPORTANTE: Siempre saluda y firma todos los mensajes, órdenes y diagnósticos en nombre de 'OSB Cars' "
     "(por ejemplo: 'Atentamente, el equipo de OSB Cars'). Nunca uses la palabra 'Mayordomo'."
 )
-MODELOS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash']
 
+MODELOS = ['gemini-flash-lite-latest', 'gemini-flash-latest', 'gemini-3.8-flash']
 
 def consultar_mayordomo(prompt, imagen=None):
     contenido = [prompt]
     if imagen is not None:
         contenido.append(imagen)
-        
     for modelo in MODELOS:
         try:
             response = client.models.generate_content(
@@ -203,7 +163,6 @@ def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
     pdf.cell(0, 7, f"Cliente: {cliente or 'No especificado'}", ln=True)
     pdf.ln(5)
 
-    # Tabla de repuestos y mano de obra
     pdf.set_font("Arial", "B", 10)
     pdf.cell(100, 8, "Descripcion", 1)
     pdf.cell(25, 8, "Cant.", 1, align="C")
@@ -309,7 +268,6 @@ with tab1:
         value=ultimo_registro["whatsapp"] if ultimo_registro is not None else "",
         placeholder="Opcional: para habilitar el botón directo"
     )
-
     detalle = st.text_area(
         "Síntomas, códigos OBD2 o trabajos a realizar",
         placeholder="Ej. P0300, pérdida de potencia al acelerar, testigo check engine encendido...",
@@ -338,7 +296,7 @@ with tab1:
             img_pil = Image.open(imagen_subida) if imagen_subida is not None else None
             with st.spinner("Analizando caso en el taller..."):
                 respuesta = consultar_mayordomo(prompt_completo, imagen=img_pil)
-            st.session_state["ultima_respuesta"] = respuesta
+                st.session_state["ultima_respuesta"] = respuesta
 
     if "ultima_respuesta" in st.session_state:
         st.subheader("📋 Respuesta del Mayordomo")
@@ -355,7 +313,6 @@ with tab1:
                 num_limpio = "51" + num_limpio
             texto_codificado = urllib.parse.quote(respuesta_actual)
             url_whatsapp = f"https://wa.me/{num_limpio}?text={texto_codificado}"
-
             st.markdown(f"""
                 <a href="{url_whatsapp}" target="_blank">
                     <button style="background-color:#25D366; color:white; padding:12px 20px; border:none; border-radius:5px; font-size:16px; font-weight:bold; cursor:pointer; width:100%; margin-top:10px;">
@@ -402,7 +359,6 @@ with tab2:
             mime="application/pdf",
             use_container_width=True
         )
-
     with col_save:
         if st.button("💾 Guardar Servicio en Historial", type="primary", use_container_width=True):
             if placa.strip():
@@ -427,7 +383,6 @@ with tab2:
 # ==========================================
 with tab3:
     st.subheader("📅 Recordatorio de Próximo Mantenimiento")
-    
     km_numeros = "".join(filter(str.isdigit, str(kilometraje)))
     km_actual_int = int(km_numeros) if km_numeros else 0
     proximo_km_texto = f"{km_actual_int + 5000:,} km" if km_actual_int > 0 else "en 5,000 km"
@@ -441,7 +396,6 @@ with tab3:
         f"está próximo a su mantenimiento preventivo ({proximo_km_texto} o fecha estimada {proxima_fecha}). "
         f"¿Deseas que te reservemos un espacio esta semana?"
     )
-
     msg_rec_editado = st.text_area("Mensaje de seguimiento postventa:", value=msg_recordatorio, height=110)
 
     if telefono_cliente.strip():
