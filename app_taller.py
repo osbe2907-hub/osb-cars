@@ -265,7 +265,7 @@ def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
 
     return bytes(pdf.output())
 
-# --- BARRA LATERAL: SESIÓN, BUSCADOR Y MANUAL OPCIONAL ---
+# --- BARRA LATERAL: SESIÓN, BUSCADOR Y MANUAL COMPLETO ---
 with st.sidebar:
     st.success(f"Taller: **{st.session_state.nombre_taller}**")
     if st.button("Cerrar Sesión"):
@@ -274,14 +274,29 @@ with st.sidebar:
     
     st.divider()
     
-    # Interruptor para mostrar u ocultar el manual a gusto del usuario
+    # Interruptor y Manual de Uso Detallado
     mostrar_manual = st.toggle("📖 Mostrar Manual de Uso", value=False)
     if mostrar_manual:
         st.info("""
-        **Guía Rápida OSB Cars:**
-        * **1. Diagnóstico:** Ingresa los datos del auto, los síntomas o una foto de escáner y consulta al asistente IA. Envía el resultado directo por WhatsApp.
-        * **2. Cotización:** Edifica los repuestos/mano de obra en la tabla y descarga tu orden en PDF.
-        * **3. Historial:** Busca por placa en el campo de abajo o revisa las atenciones guardadas.
+        ### 📖 Manual de Usuario - OSB Cars
+        
+        **1. 🛠️ Diagnóstico y WhatsApp (IA):**
+        * Ingresa la placa, kilómetros, modelo y cliente.
+        * Escribe detalladamente la falla (códigos OBD2 como *P0300*) o sube una foto del escáner/tablero.
+        * Haz clic en **"Consultar al Mayordomo"** para obtener causas y mantenimientos preventivos.
+        * Presiona el botón verde de WhatsApp para enviar el reporte formateado a tu cliente al instante.
+
+        **2. 🧾 Cotización y Órdenes PDF:**
+        * Agrega o edita repuestos y mano de obra en la tabla interactiva. El total en Soles (S/) se calcula automáticamente.
+        * Haz clic en **"📄 Descargar Cotización / Orden en PDF"** para generar un documento formal listo para imprimir o enviar.
+        * Presiona **"💾 Guardar Servicio en Historial"** para almacenar los datos ligados a la placa.
+
+        **3. 📅 Historial y Recordatorios:**
+        * Escribe cualquier placa en el buscador lateral para ver todas sus visitas y trabajos anteriores.
+        * El sistema calcula automáticamente el próximo mantenimiento preventivo y te genera un mensaje listo para recordárselo al cliente por WhatsApp.
+
+        **4. 💳 Renovación y Suscripción:**
+        * Al vencer tus 5 días de prueba gratis, ve a la pestaña de pagos, escanea los QR (**Prexpe** o **Dale**) por S/ 500.00 y envíame el comprobante por WhatsApp para activar tu cuenta 30 días más.
         """)
     
     st.divider()
