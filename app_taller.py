@@ -91,7 +91,7 @@ st.write("Mantén tu taller conectado con herramientas de diagnóstico y gestió
 col_qr, col_comprobante = st.columns(2)
 
 with col_qr:
-    st.image("mi_qr_image.png", width=260, caption="Yape / Plin - OSB Cars")
+    qr_Prexpe.png y qr_Dale.png
     st.info("💡 **Monto mensual:** S/ 500.00\n\nUna vez realizado el pago, adjunta tu captura al lado.")
 
 with col_comprobante:
