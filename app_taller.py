@@ -18,9 +18,9 @@ SUPABASE_URL = "https://vgycglaephvxzpjshgwd.supabase.co"
 SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
-# --- CONFIGURACIÓN DE PAGOS ---
-ADMIN_WHATSAPP = "51981611813"
-PRECIO_SUSCRIPCION = 500.0
+# --- CONFIGURACIÓN DE PAGOS (PREXPE / DALE / TRANSFERENCIA) ---
+ADMIN_WHATSAPP = "51981611813"  # Tu número configurado
+PRECIO_SUSCRIPCION = 500.0     # Monto mensual en Soles (S/)
 
 # --- SISTEMA DE LOGIN Y CONTROL DE SUSCRIPCIÓN ---
 if "autenticado" not in st.session_state:
@@ -32,8 +32,8 @@ if not st.session_state.autenticado:
     st.title("🔐 Acceso Comercial - OSB Cars SaaS")
     st.caption("Plataforma exclusiva para talleres mecánicos afiliados.")
     
-    tab_login, tab_registro, tab_pago = st.tabs(["Iniciar Sesión", "Registrar Nuevo Taller (¡5 Días Gratis!)", "💳 Pagar / Renovar Membresía"])
-
+    tab_login, tab_registro, tab_pago = st.tabs(["Iniciar Sesión", "Registrar Nuevo Taller", "💳 Pagar / Renovar Membresía"])
+    
     with tab_login:
         user_input = st.text_input("Usuario del Taller")
         pass_input = st.text_input("Contraseña", type="password")
@@ -57,39 +57,36 @@ if not st.session_state.autenticado:
                                 if hoy > fecha_exp:
                                     expirado = True
                             if expirado:
-                                st.warning(f"⚠️ Tu periodo de prueba o suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}. Ve a la pestaña 'Pagar / Renovar' para actualizar tu membresía.")
+                                st.warning(f"⚠️ Tu suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}. Ve a la pestaña 'Pagar / Renovar' para actualizar tu membresía.")
                             else:
                                 st.session_state.autenticado = True
                                 st.session_state.usuario_actual = cuenta["usuario"]
                                 st.session_state.nombre_taller = cuenta.get("nombre_taller", "Taller")
                                 st.rerun()
                         else:
-                            st.warning("⏳ Tu cuenta está inactiva. Realiza el pago en la pestaña 'Pagar / Renovar'.")
+                            st.warning("⏳ Tu cuenta está pendiente de activación. Realiza el pago en la pestaña 'Pagar / Renovar'.")
                     else:
                         st.error("❌ Usuario o contraseña incorrectos.")
                 except Exception as e:
                     st.error(f"Error de conexión: {e}")
 
     with tab_registro:
-        st.subheader("🚀 Solicita tu cuenta con 5 Días de Prueba Gratis")
+        st.subheader("Solicita tu cuenta comercial")
         nuevo_taller = st.text_input("Nombre de tu Taller")
         nuevo_tel = st.text_input("WhatsApp de contacto")
         nuevo_user = st.text_input("Crea un Usuario (sin espacios)")
         nueva_pass = st.text_input("Crea una Contraseña", type="password")
-        
-        if st.button("Registrarme y Obtener Prueba Gratis", type="primary"):
+        if st.button("Registrarme", type="primary"):
             if nuevo_taller and nuevo_user and nueva_pass:
                 try:
-                    fecha_prueba = (datetime.now() + timedelta(days=5)).strftime("%Y-%m-%d")
                     supabase.table("usuarios_talleres").insert({
                         "usuario": nuevo_user.strip().lower(),
                         "password": nueva_pass,
                         "nombre_taller": nuevo_taller,
                         "telefono": nuevo_tel,
-                        "activo": True,
-                        "fecha_expiracion": fecha_prueba
+                        "activo": False
                     }).execute()
-                    st.success("✅ ¡Registro exitoso! Ya tienes 5 días de acceso libre. Puedes iniciar sesión en la primera pestaña.")
+                    st.success("✅ ¡Registro exitoso! Ve a la pestaña 'Pagar / Renovar' para realizar tu pago y activar tu cuenta.")
                 except Exception:
                     st.error("⚠️ Ese nombre de usuario ya existe. Intenta con otro.")
             else:
@@ -97,24 +94,25 @@ if not st.session_state.autenticado:
 
     with tab_pago:
         st.subheader(f"💳 Suscripción OSB Cars - S/ {PRECIO_SUSCRIPCION:.2f} / mes")
-        st.markdown("Mantén tu taller conectado con herramientas de diagnóstico y gestión ilimitadas.")
+        st.markdown("""
+        Mantén tu taller conectado con herramientas de diagnóstico y gestión ilimitadas. Escanea tus códigos QR para realizar tu pago mensual:
+        """)
         
         col_qr1, col_qr2 = st.columns(2)
         with col_qr1:
             try:
                 st.image("mi_qr_Prexpe.png", caption="Prexpe - OSB Cars", width=220)
             except Exception:
-                st.info("📲 No se encontró 'mi_qr_Prexpe.png'")
+                st.info("📲 No se encontró 'mi_qr_Prexpe.png' en GitHub")
         with col_qr2:
             try:
                 st.image("mi_qr_Dale.png", caption="Dale - OSB Cars", width=220)
             except Exception:
-                st.info("📲 No se encontró 'mi_qr_Dale.png'")
-
+                st.info("📲 No se encontró 'mi_qr_Dale.png' en GitHub")
+                
         st.divider()
         st.subheader("Adjuntar Comprobante")
         taller_pago = st.text_input("Nombre de tu Taller o Usuario registrado")
-        
         texto_mensaje = f"Hola, acabo de realizar el pago de mi suscripcion mensual (S/ {PRECIO_SUSCRIPCION}) para el taller '{taller_pago}'. Adjunto mi comprobante."
         msg_voucher = urllib.parse.quote(texto_mensaje)
         url_ws_pago = "https://wa.me/" + ADMIN_WHATSAPP + "?text=" + msg_voucher
@@ -126,12 +124,12 @@ if not st.session_state.autenticado:
             '</button></a>',
             unsafe_allow_html=True
         )
-
+        st.caption("⏳ Una vez verificado tu pago, tu cuenta será activada en un plazo máximo de **1 a 2 horas**.")
+    
     st.stop()
 
 # --- CLIENTE GEMINI ---
 client = genai.Client()
-
 system_instruction = (
     "Eres el asesor técnico y de servicio al cliente del taller automotriz OSB Cars. "
     "Tu tono es profesional, servicial, preciso y directo. Ayudas a organizar órdenes de trabajo, "
@@ -159,28 +157,22 @@ def consultar_mayordomo(prompt, imagen=None):
             )
             return response.text
         except Exception as e:
-            if "503" in str(e) or "UNAVAILABLE" in str(e) or "429" in str(e):
+            err = str(e)
+            if "503" in err or "UNAVAILABLE" in err or "429" in err or "RESOURCE_EXHAUSTED" in err:
                 continue
             return f"Error al conectar con el mayordomo: {e}"
-    return "Se alcanzó el límite temporal en los modelos. Intenta más tarde."
+    return "Se alcanzó el límite temporal en todos los modelos gratuitos. Intenta más tarde o revisa tu cuota en Google AI Studio."
 
-# --- BASE DE DATOS SQLITE ---
+# --- BASE DE DATOS SQLITE (HISTORIAL POR PLACA) ---
 def init_db():
     conn = sqlite3.connect("taller.db")
     c = conn.cursor()
     c.execute('''
         CREATE TABLE IF NOT EXISTS servicios (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            fecha TEXT,
-            placa TEXT,
-            vehiculo TEXT,
-            kilometraje TEXT,
-            cliente_nombre TEXT,
-            whatsapp TEXT,
-            estado TEXT,
-            sintomas TEXT,
-            diagnostico TEXT,
-            total REAL
+            fecha TEXT, placa TEXT, vehiculo TEXT, kilometraje TEXT,
+            cliente_nombre TEXT, whatsapp TEXT, estado TEXT, 
+            sintomas TEXT, diagnostico TEXT, total REAL
         )
     ''')
     conn.commit()
@@ -188,11 +180,7 @@ def init_db():
 
 def buscar_por_placa(placa):
     conn = sqlite3.connect("taller.db")
-    df = pd.read_sql_query(
-        "SELECT * FROM servicios WHERE placa = ? ORDER BY id DESC",
-        conn,
-        params=(placa.strip().upper(),)
-    )
+    df = pd.read_sql_query("SELECT * FROM servicios WHERE placa = ? ORDER BY id DESC", conn, params=(placa.strip().upper(),))
     conn.close()
     return df
 
@@ -208,27 +196,27 @@ def guardar_servicio(datos):
 
 init_db()
 
-# --- GENERADOR DE PDF ---
+# --- GENERADOR DE PDF (ORDEN / COTIZACIÓN) ---
 def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
     pdf = FPDF()
     pdf.add_page()
     pdf.set_font("Arial", "B", 15)
     pdf.cell(0, 10, f"ORDEN DE SERVICIO Y COTIZACION - {st.session_state.nombre_taller}", ln=True, align="C")
     pdf.ln(4)
-
+    
     pdf.set_font("Arial", "", 11)
     pdf.cell(0, 7, f"Fecha: {datetime.now().strftime('%d/%m/%Y %H:%M')} | Placa: {placa.upper() or 'N/A'}", ln=True)
     pdf.cell(0, 7, f"Vehiculo: {vehiculo or 'No especificado'} | Kilometraje: {km or 'N/A'}", ln=True)
     pdf.cell(0, 7, f"Cliente: {cliente or 'No especificado'}", ln=True)
     pdf.ln(5)
-
+    
     pdf.set_font("Arial", "B", 10)
     pdf.cell(100, 8, "Descripcion", 1)
     pdf.cell(25, 8, "Cant.", 1, align="C")
     pdf.cell(32, 8, "P. Unit (S/)", 1, align="C")
     pdf.cell(33, 8, "Subtotal (S/)", 1, align="C")
     pdf.ln()
-
+    
     pdf.set_font("Arial", "", 10)
     total = 0.0
     for _, row in items_df.iterrows():
@@ -243,47 +231,33 @@ def generar_pdf(placa, vehiculo, km, cliente, items_df, diagnostico):
             pdf.cell(32, 8, f"{p_unit:.2f}", 1, align="R")
             pdf.cell(33, 8, f"{sub:.2f}", 1, align="R")
             pdf.ln()
-
+            
     pdf.ln(3)
     pdf.set_font("Arial", "B", 11)
     pdf.cell(157, 8, "TOTAL ESTIMADO (S/):", 0, align="R")
     pdf.cell(33, 8, f"S/ {total:.2f}", 1, align="R")
     pdf.ln(10)
-
+    
     if diagnostico:
         pdf.set_font("Arial", "B", 11)
         pdf.cell(0, 8, "Diagnostico / Detalle Tecnico:", ln=True)
         pdf.set_font("Arial", "", 10)
         texto_limpio = diagnostico.encode('latin-1', 'replace').decode('latin-1')
         pdf.multi_cell(0, 6, texto_limpio)
-
+        
     return bytes(pdf.output())
 
-# --- BARRA LATERAL ---
+# --- BARRA LATERAL: SESIÓN Y BUSCADOR ---
 with st.sidebar:
     st.success(f"Taller: **{st.session_state.nombre_taller}**")
     if st.button("Cerrar Sesión"):
         st.session_state.autenticado = False
         st.rerun()
-    
-    st.divider()
-    
-    # 🎛️ BOTÓN INTERRUPTOR PARA MOSTRAR/OCULTAR MANUAL
-    mostrar_manual = st.toggle("📖 Mostrar Manual de Uso", value=False)
-    if mostrar_manual:
-        st.info("""
-        ### 📖 Guía Rápida OSB Cars
         
-        * **1. 🛠️ Diagnóstico y WhatsApp:** Ingresa placa, km, síntomas o sube foto de escáner. Consulta al Asistente y envía el reporte directo por WhatsApp.
-        * **2. 🧾 Cotización y PDF:** Edita repuestos y mano de obra en la tabla. Descarga tu orden formal en PDF o guárdala en el historial.
-        * **3. 📅 Historial y Recordatorios:** Busca placas anteriores o envía recordatorios de mantenimiento automático.
-        * **4. 💳 Renovación:** Paga la suscripción mensual (S/ 500) escaneando los QR y envía tu comprobante al **51981611813**.
-        """)
-    
     st.divider()
-    
     st.header("🔍 Buscar Historial por Placa")
     placa_busqueda = st.text_input("Ingresa Placa (Ej. ABC-123)").strip().upper()
+    
     historial_df = pd.DataFrame()
     if placa_busqueda:
         historial_df = buscar_por_placa(placa_busqueda)
@@ -299,7 +273,7 @@ ultimo_registro = historial_df.iloc[0] if not historial_df.empty else None
 st.title(f"🚗 {st.session_state.nombre_taller} - Gestión y Diagnóstico Automotriz")
 st.caption("Asistente inteligente y control para talleres de reparación.")
 
-# --- PESTAÑAS PRINCIPALES ---
+# --- PESTAÑAS ---
 tab1, tab2, tab3 = st.tabs(["🛠️ Diagnóstico y WhatsApp", "💰 Cotización y PDF", "📅 Historial y Recordatorios"])
 
 # ==========================================
@@ -308,59 +282,22 @@ tab1, tab2, tab3 = st.tabs(["🛠️ Diagnóstico y WhatsApp", "💰 Cotización
 with tab1:
     col1, col2 = st.columns(2)
     with col1:
-        vehiculo = st.text_input(
-            "Vehículo (Marca / Modelo)",
-            value=ultimo_registro["vehiculo"] if ultimo_registro is not None else "",
-            placeholder="Ej. Toyota Hilux"
-        )
-        placa = st.text_input(
-            "Placa",
-            value=placa_busqueda if placa_busqueda else "",
-            placeholder="Ej. ABC-123"
-        ).upper()
-        cliente_nombre = st.text_input(
-            "Nombre del Cliente",
-            value=ultimo_registro["cliente_nombre"] if ultimo_registro is not None else "",
-            placeholder="Ej. Juan Pérez"
-        )
+        vehiculo = st.text_input("Vehículo (Marca / Modelo)", value=ultimo_registro["vehiculo"] if ultimo_registro is not None else "", placeholder="Ej. Toyota Hilux")
+        placa = st.text_input("Placa", value=placa_busqueda if placa_busqueda else "", placeholder="Ej. ABC-123").upper()
+        cliente_nombre = st.text_input("Nombre del Cliente", value=ultimo_registro["cliente_nombre"] if ultimo_registro is not None else "", placeholder="Ej. Juan Pérez")
+        
     with col2:
-        kilometraje = st.text_input(
-            "Kilometraje",
-            value=str(ultimo_registro["kilometraje"]) if ultimo_registro is not None else "",
-            placeholder="Ej. 97,000 km"
-        )
-        estado_vehiculo = st.selectbox(
-            "Estado actual del vehículo",
-            ["En revisión", "Esperando aprobación de presupuesto", "En reparación", "Listo para entrega"]
-        )
-        tipo_tarea = st.selectbox(
-            "¿Qué necesitas?",
-            [
-                "Mensaje de WhatsApp para el cliente",
-                "Diagnóstico de falla + Mantenimiento preventivo por km",
-                "Orden de servicio / Mantenimiento",
-                "Consulta general"
-            ]
-        )
-
-    telefono_cliente = st.text_input(
-        "Número de WhatsApp del cliente (Ej. +51999999999 o 999999999)",
-        value=ultimo_registro["whatsapp"] if ultimo_registro is not None else "",
-        placeholder="Opcional: para habilitar el botón directo"
-    )
-    detalle = st.text_area(
-        "Síntomas, códigos OBD2 o trabajos a realizar",
-        placeholder="Ej. P0300, pérdida de potencia al acelerar, testigo check engine encendido...",
-        height=110
-    )
-
-    imagen_subida = st.file_uploader(
-        "📸 Subir foto de escáner OBD2, testigo del tablero o fuga (opcional)",
-        type=["jpg", "jpeg", "png"]
-    )
+        kilometraje = st.text_input("Kilometraje", value=str(ultimo_registro["kilometraje"]) if ultimo_registro is not None else "", placeholder="Ej. 97,000 km")
+        estado_vehiculo = st.selectbox("Estado actual del vehículo", ["En revisión", "Esperando aprobación de presupuesto", "En reparación", "Listo para entrega"])
+        tipo_tarea = st.selectbox("¿Qué necesitas?", ["Mensaje de WhatsApp para el cliente", "Diagnóstico de falla + Mantenimiento preventivo por km", "Orden de servicio / Mantenimiento", "Consulta general"])
+        
+    telefono_cliente = st.text_input("Número de WhatsApp del cliente (Ej. +51999999999 o 999999999)", value=ultimo_registro["whatsapp"] if ultimo_registro is not None else "", placeholder="Opcional: para habilitar el botón directo")
+    detalle = st.text_area("Síntomas, códigos OBD2 o trabajos a realizar", placeholder="Ej. P0300, pérdida de potencia al acelerar, testigo check engine encendido...", height=110)
+    
+    imagen_subida = st.file_uploader("📸 Subir foto de escáner OBD2, testigo del tablero o fuga (opcional)", type=["jpg", "jpeg", "png"])
     if imagen_subida is not None:
         st.image(imagen_subida, caption="Imagen adjunta para análisis", width=300)
-
+        
     if st.button("Consultar al Mayordomo", type="primary", use_container_width=True):
         if not detalle.strip() and imagen_subida is None:
             st.warning("Escribe los síntomas, detalles o sube una foto antes de consultar.")
@@ -418,11 +355,7 @@ with tab2:
             {"Descripción": "", "Cantidad": 1, "Precio Unit. (S/)": 0.0},
         ])
 
-    df_editado = st.data_editor(
-        st.session_state["items_cotizacion"],
-        num_rows="dynamic",
-        use_container_width=True
-    )
+    df_editado = st.data_editor(st.session_state["items_cotizacion"], num_rows="dynamic", use_container_width=True)
     st.session_state["items_cotizacion"] = df_editado
 
     total_cotizacion = float((df_editado["Cantidad"].fillna(0) * df_editado["Precio Unit. (S/)"].fillna(0)).sum())
@@ -439,6 +372,7 @@ with tab2:
             mime="application/pdf",
             use_container_width=True
         )
+
     with col_save:
         if st.button("💾 Guardar Servicio en Historial", type="primary", use_container_width=True):
             if placa.strip():
@@ -476,6 +410,7 @@ with tab3:
         f"está próximo a su mantenimiento preventivo ({proximo_km_texto} o fecha estimada {proxima_fecha}). "
         f"¿Deseas que te reservemos un espacio esta semana?"
     )
+
     msg_rec_editado = st.text_area("Mensaje de seguimiento postventa:", value=msg_recordatorio, height=110)
 
     if telefono_cliente.strip():
@@ -494,9 +429,6 @@ with tab3:
     st.divider()
     st.subheader("🗂️ Registro General de Atenciones del Taller")
     conn = sqlite3.connect("taller.db")
-    todos_df = pd.read_sql_query(
-        "SELECT fecha, placa, vehiculo, kilometraje, cliente_nombre, estado, total FROM servicios ORDER BY id DESC",
-        conn
-    )
+    todos_df = pd.read_sql_query("SELECT fecha, placa, vehiculo, kilometraje, cliente_nombre, estado, total FROM servicios ORDER BY id DESC", conn)
     conn.close()
     st.dataframe(todos_df, use_container_width=True, hide_index=True)
