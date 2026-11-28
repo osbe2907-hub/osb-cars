@@ -18,6 +18,10 @@ SUPABASE_URL = "https://vgycglaephvxzpjshgwd.supabase.co"
 SUPABASE_KEY = "sb_publishable_cpMyJTGbkxOwsjdRJYUcFA_STK9dZ6v"
 supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
+# --- CONFIGURACIÓN DE PAGOS (YAPE / PLIN / TRANSFERENCIA) ---
+ADMIN_WHATSAPP = "51999999999"  # ⚠️ Reemplaza con tu número de WhatsApp para recibir los vouchers
+PRECIO_SUSCRIPCION = 90.0      # Monto mensual en Soles (S/)
+
 # --- SISTEMA DE LOGIN Y CONTROL DE SUSCRIPCIÓN ---
 if "autenticado" not in st.session_state:
     st.session_state.autenticado = False
@@ -28,13 +32,13 @@ if not st.session_state.autenticado:
     st.title("🔐 Acceso Comercial - OSB Cars SaaS")
     st.caption("Plataforma exclusiva para talleres mecánicos afiliados.")
     
-    tab_login, tab_registro = st.tabs(["Iniciar Sesión", "Registrar Nuevo Taller"])
+    tab_login, tab_registro, tab_pago = st.tabs(["Iniciar Sesión", "Registrar Nuevo Taller", "💳 Pagar / Renovar Membresía"])
 
     with tab_login:
         user_input = st.text_input("Usuario del Taller")
         pass_input = st.text_input("Contraseña", type="password")
         if st.button("Iniciar Sesión", type="primary"):
-            # Acceso maestro directo (funciona siempre, sin depender de Supabase)
+            # Acceso maestro directo
             if user_input.strip().lower() == "taller_central" and pass_input == "osbcars2026":
                 st.session_state.autenticado = True
                 st.session_state.usuario_actual = "taller_central"
@@ -54,18 +58,19 @@ if not st.session_state.autenticado:
                                 if hoy > fecha_exp:
                                     expirado = True
                             if expirado:
-                                st.error(f"⚠️ Tu suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}.")
+                                st.warning(f"⚠️ Tu suscripción venció el {fecha_exp.strftime('%d/%m/%Y')}. Ve a la pestaña 'Pagar / Renovar' para actualizar tu membresía.")
                             else:
                                 st.session_state.autenticado = True
                                 st.session_state.usuario_actual = cuenta["usuario"]
                                 st.session_state.nombre_taller = cuenta.get("nombre_taller", "Taller")
                                 st.rerun()
                         else:
-                            st.warning("⏳ Tu cuenta está pendiente de activación de pago.")
+                            st.warning("⏳ Tu cuenta está pendiente de activación. Realiza el pago en la pestaña 'Pagar / Renovar'.")
                     else:
                         st.error("❌ Usuario o contraseña incorrectos.")
                 except Exception as e:
                     st.error(f"Error de conexión: {e}")
+
     with tab_registro:
         st.subheader("Solicita tu cuenta comercial")
         nuevo_taller = st.text_input("Nombre de tu Taller")
@@ -73,10 +78,9 @@ if not st.session_state.autenticado:
         nuevo_user = st.text_input("Crea un Usuario (sin espacios)")
         nueva_pass = st.text_input("Crea una Contraseña", type="password")
         
-        if st.button("Registrarme y Solicitar Activación"):
+        if st.button("Registrarme", type="primary"):
             if nuevo_taller and nuevo_user and nueva_pass:
                 try:
-                    # Al registrarse, se crea inactivo (activo = False) hasta que paguen
                     supabase.table("usuarios_talleres").insert({
                         "usuario": nuevo_user.strip().lower(),
                         "password": nueva_pass,
@@ -84,11 +88,43 @@ if not st.session_state.autenticado:
                         "telefono": nuevo_tel,
                         "activo": False
                     }).execute()
-                    st.success("✅ ¡Registro exitoso! Escríbenos por WhatsApp con tu comprobante de pago para activar tu membresía de inmediato.")
+                    st.success("✅ ¡Registro exitoso! Ve a la pestaña 'Pagar / Renovar' para realizar tu pago y activar tu cuenta.")
                 except Exception:
                     st.error("⚠️ Ese nombre de usuario ya existe. Intenta con otro.")
             else:
                 st.warning("Por favor completa todos los campos obligatorios.")
+
+    with tab_pago:
+        st.subheader("💳 Activación y Renovación de Suscripción")
+        st.markdown(f"""
+            * **Monto mensual:** S/ {PRECIO_SUSCRIPCION:.2f}
+            * Realiza el pago mediante **Yape, Plin o Transferencia** y envía tu comprobante por WhatsApp para activar el acceso automático.
+        """)
+        
+        col_yape, col_banco = st.columns(2)
+        with col_yape:
+            st.info("**📲 Yape / Plin (Número del Administrador):**\n\n`999-999-999`\n*(Titular: OSB Cars)*")
+        with col_banco:
+            st.success("**🏦 Transferencia Bancaria (BCP / BBVA):**\n\n* **BCP Soles:** `193-XXXXXXXX-X-XX`\n* **CCI:** `002-193XXXXXXXXXXXXX-XX`")
+
+        st.divider()
+        taller_pago = st.text_input("Nombre de tu Taller o Usuario registrado")
+        whatsapp_pago = st.text_input("Tu número de WhatsApp")
+        
+        msg_voucher = urllib.parse.quote(
+            f"Hola, acabo de realizar el pago de mi suscripción mensual (S/ {PRECIO_SUSCRIPCION}) para el taller '{taller_pago}'. Adjunto mi comprobante de Yape/Transferencia."
+        )
+        url_ws_pago = f"https://wa.me/{ADMIN_WHATSAPP}?text={msg_voucher}"
+        
+        st.markdown(f"""
+            <a href="{url_ws_pago}" target="_blank">
+                <button style="background-color:#25D366; color:white; padding:12px 20px; border:none; border-radius:5px; font-size:16px; font-weight:bold; cursor:pointer; width:100%;">
+                    💬 Enviar Comprobante y Voucher por WhatsApp
+                </button>
+            </a>
+        """, unsafe_allow_html=True)
+        st.caption("Una vez validado tu voucher, tu cuenta será activada de inmediato.")
+
     st.stop()
 
 # --- CLIENTE GEMINI ---
